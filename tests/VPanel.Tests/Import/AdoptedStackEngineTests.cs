@@ -69,9 +69,13 @@ public sealed class AdoptedStackEngineTests : IDisposable
         var adopted = Path.Combine(_root, "srv");
         var stack = Path.Combine(adopted, "n8n");
         Directory.CreateDirectory(stack);
-        Assert.Equal(stack, PathGuard.ResolveInsideAny([Path.Combine(_root, "apps"), adopted], stack));
-        Assert.Null(PathGuard.ResolveInsideAny([Path.Combine(_root, "apps"), adopted], "/etc/passwd"));
-        Assert.Null(PathGuard.ResolveInsideAny([adopted], adopted)); // the root itself is not an install folder
+        var apps = Path.Combine(_root, "apps");
+        var s = TestData.Settings() with { AppsRoot = apps, AdoptedRoots = [adopted] };
+        Assert.Equal(stack, s.ResolveInstallPath(stack));
+        Assert.Null(s.ResolveInstallPath("/etc/passwd"));
+        Assert.Equal(adopted, s.ResolveInstallPath(adopted + "/")); // a stack may live in the adopted root itself
+        Assert.Null(s.ResolveInstallPath(apps)); // but not in the apps root itself
+        Assert.Null(s.ResolveInstallPath(_root));
 
         Assert.True(PathGuard.IsAcceptableAdoptedRoot("/opt/infra/", out var normalized, out _));
         Assert.Equal("/opt/infra", normalized);

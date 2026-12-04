@@ -150,7 +150,7 @@ public sealed class StackScanner(
         if (workingDir is not null) neededPaths.Add(workingDir);
         neededPaths.AddRange(services.Select(s => s.BuildContext).OfType<string>().Where(p => p.StartsWith('/')));
         var suggestedRoot = CommonAncestor(neededPaths);
-        var inAllowed = workingDir is not null && PathGuard.ResolveInsideAny(settings.AllowedRoots, workingDir) is not null;
+        var inAllowed = workingDir is not null && settings.ResolveInstallPath(workingDir) is not null;
         if (accessible && !inAllowed)
             warnings.Add($"{workingDir} is outside the apps root and the adopted roots; add {suggestedRoot} to VPanel:AdoptedRoots.");
         foreach (var ctx in services.Select(s => s.BuildContext).OfType<string>().Where(p => p.StartsWith('/')))

@@ -198,7 +198,7 @@ public sealed class StackImportService(
         var instance = await instances.GetAsync(instanceId, ct);
         if (instance?.App is null) return new DeployPreview(false, "Instance not found.", []);
         var settings = settingsService.Get();
-        var dir = PathGuard.ResolveInsideAny(settings.AllowedRoots, instance.InstallPath);
+        var dir = settings.ResolveInstallPath(instance.InstallPath);
         if (dir is null) return new DeployPreview(false, "Install path is outside the allowed roots.", []);
 
         var rendered = ComposeRenderer.Render(instance, settings);

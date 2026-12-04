@@ -28,7 +28,7 @@ public sealed class DockerComposeHandler(DockerCli docker, ILogger<DockerCompose
     public async Task<OperationResult> ExecuteAsync(DeploymentAction action, InstanceOperationContext ctx, RemoveOptions? removeOptions, CancellationToken ct)
     {
         var instance = ctx.Instance;
-        var dir = PathGuard.ResolveInsideAny(ctx.Settings.AllowedRoots, instance.InstallPath);
+        var dir = ctx.Settings.ResolveInstallPath(instance.InstallPath);
         if (dir is null)
             return OperationResult.Fail($"Install path '{instance.InstallPath}' must be inside one of: {string.Join(", ", ctx.Settings.AllowedRoots)}.");
 
@@ -217,7 +217,7 @@ public sealed class DockerComposeHandler(DockerCli docker, ILogger<DockerCompose
 
     public async Task StreamLogsAsync(AppInstance instance, PanelSettings settings, int tail, bool follow, Action<string> onLine, CancellationToken ct)
     {
-        var dir = PathGuard.ResolveInsideAny(settings.AllowedRoots, instance.InstallPath);
+        var dir = settings.ResolveInstallPath(instance.InstallPath);
         var composeFile = instance.EffectiveComposeFile;
         if (dir is null || !File.Exists(Path.Combine(dir, composeFile)))
         {

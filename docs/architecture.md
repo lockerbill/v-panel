@@ -104,7 +104,7 @@ Mục tiêu: nhận quản lý stack cài tay từ trước mà không di chuy�
 
 - **Instance "adopted"**:
   - `ComposeProjectName` giữ tên project gốc (`ProjectName` trả về giá trị này thay vì `vp-<slug>`), nên volume, network và container vẫn là những cái cũ.
-  - `InstallPath` là thư mục gốc. Thư mục đó nằm trong `VPanelOptions.AdoptedRoots`, cấu hình tĩnh vì ở chế độ container phải khớp với mount; `PathGuard.ResolveInsideAny` kiểm tra `PanelSettings.AllowedRoots`.
+  - `InstallPath` là thư mục gốc. Thư mục đó nằm trong `VPanelOptions.AdoptedRoots`, cấu hình tĩnh vì ở chế độ container phải khớp với mount; `PanelSettings.ResolveInstallPath` kiểm tra: trong apps root phải là thư mục con, còn adopted root thì chính nó cũng được (ví dụ stack chạy ngay trong `/opt/infra`).
   - `ComposeFileName` giữ tên file gốc, ví dụ `compose.yaml`.
   - `ImportInfoJson` lưu file gốc, thư mục backup và site Caddy đang chờ take over.
 - **`StackScanner`** (chỉ đọc):
