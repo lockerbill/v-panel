@@ -22,9 +22,14 @@ public static class PathGuard
         return full;
     }
 
-    /// <summary><see cref="ResolveInside"/> against several roots; the first root that contains the path wins.</summary>
-    public static string? ResolveInsideAny(IEnumerable<string> roots, string? path) =>
-        roots.Select(r => ResolveInside(r, path)).FirstOrDefault(p => p is not null);
+    /// <summary><see cref="ResolveInside"/>, also accepting the root itself (as an absolute path).</summary>
+    public static string? ResolveInsideOrSelf(string root, string? path)
+    {
+        if (ResolveInside(root, path) is { } inside) return inside;
+        if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(path) || path.Contains('\0') || !Path.IsPathRooted(path)) return null;
+        var fullRoot = Normalize(Path.GetFullPath(root));
+        return Normalize(Path.GetFullPath(path)) == fullRoot ? fullRoot : null;
+    }
 
     private static readonly string[] SystemFolders =
         ["/", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/proc", "/run", "/sbin", "/sys", "/usr", "/var", "/var/lib", "/var/run", "/tmp"];

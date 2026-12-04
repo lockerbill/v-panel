@@ -68,7 +68,7 @@ public sealed class InstanceService(IDbContextFactory<VPanelDbContext> dbFactory
         input.Slug = string.IsNullOrWhiteSpace(input.Slug) ? Slug.From(input.Name) : input.Slug.Trim();
         if (!Slug.IsValid(input.Slug)) errors.Add("Slug may only contain lowercase letters, digits and dashes (max 48).");
         if (string.IsNullOrWhiteSpace(input.InstallPath)) input.InstallPath = Path.Combine(s.AppsRoot, input.Slug);
-        var resolved = PathGuard.ResolveInsideAny(s.AllowedRoots, input.InstallPath.Trim());
+        var resolved = s.ResolveInstallPath(input.InstallPath.Trim());
         if (resolved is null)
             errors.Add(s.AdoptedRoots.Count == 0
                 ? $"Install folder must be inside the apps root ({s.AppsRoot})."

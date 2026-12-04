@@ -78,6 +78,14 @@ public record PanelSettings
     [JsonIgnore]
     public IReadOnlyList<string> AllowedRoots => [AppsRoot, .. AdoptedRoots];
 
+    /// <summary>
+    /// Normalized install folder, or null when it is not allowed. Inside the apps root it must be a subfolder; an adopted
+    /// root may itself be the folder of a stack (the installer derives /opt/infra from a stack working in /opt/infra).
+    /// </summary>
+    public string? ResolveInstallPath(string? path) =>
+        Utilities.PathGuard.ResolveInside(AppsRoot, path)
+        ?? AdoptedRoots.Select(r => Utilities.PathGuard.ResolveInsideOrSelf(r, path)).FirstOrDefault(p => p is not null);
+
     public string CaddySitesDir => Path.Combine(CaddyDir, "sites");
     public string CaddyMainFile => Path.Combine(CaddyDir, "Caddyfile");
     public string CaddyMainFileInContainer => CaddyConfigDirInContainer.TrimEnd('/') + "/Caddyfile";

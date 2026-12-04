@@ -224,6 +224,32 @@ public sealed class StackImportTests
     }
 
     [Fact]
+    public async Task A_stack_whose_folder_is_an_adopted_root_can_be_imported()
+    {
+        // What the installer writes: one adopted root per stack, /opt/infra for a stack working in /opt/infra.
+        await using var host = await ServiceTestHost.CreateAsync(root => new Dictionary<string, string?>
+        {
+            ["VPanel:AdoptedRoots:0"] = Path.Combine(root, "srv", "infra"),
+            ["VPanel:AdoptedRoots:1"] = Path.Combine(root, "srv", "n8n-arm"),
+        });
+        var server = new ArmServer(host.Root);
+        server.Configure(host.Runner);
+
+        var scan = await host.Get<StackScanner>().ScanAsync();
+        Assert.True(scan.Find("infra")!.InAllowedRoot);
+        Assert.True(scan.Find("n8n-arm")!.InAllowedRoot);
+        Assert.DoesNotContain(scan.Warnings, w => w.Contains("outside the apps root"));
+
+        var importer = host.Get<StackImportService>();
+        var infra = await importer.ImportAsync(new ImportRequest { ProjectName = "infra" }, "t");
+        Assert.True(infra.Success, string.Join("; ", infra.Errors));
+        Assert.Equal(server.Infra, infra.Value!.Instance.InstallPath);
+        var n8n = await importer.ImportAsync(new ImportRequest { ProjectName = "n8n-arm" }, "t");
+        Assert.True(n8n.Success, string.Join("; ", n8n.Errors));
+        Assert.Equal(server.N8n, n8n.Value!.Instance.InstallPath);
+    }
+
+    [Fact]
     public async Task Stacks_outside_the_adopted_roots_cannot_be_imported()
     {
         await using var host = await ServiceTestHost.CreateAsync();
