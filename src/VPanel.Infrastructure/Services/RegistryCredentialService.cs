@@ -21,9 +21,12 @@ public sealed record RegistryCredentialInfo(int Id, string Server, string Userna
 public sealed class RegistryCredentialService(
     IDbContextFactory<VPanelDbContext> dbFactory,
     AuditService audit,
+    DockerCli docker,
     IOptions<VPanelOptions> options,
     ILogger<RegistryCredentialService> logger)
 {
+    private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(30);
+
     /// <summary>Serializes database changes and file writes, so concurrent saves cannot leave a stale file behind.</summary>
     private readonly SemaphoreSlim _lock = new(1, 1);
 
@@ -111,6 +114,23 @@ public sealed class RegistryCredentialService(
                 : Result<RegistryCredentialInfo>.Ok(info);
         }
         finally { _lock.Release(); }
+    }
+
+    /// <summary>
+    /// Checks that <paramref name="image"/> can be read from its registry with the saved logins, the same way deploys pull it
+    /// (<c>docker manifest inspect</c>). The value on success is a message for the user; errors carry docker's output.
+    /// </summary>
+    public async Task<Result<string>> TestImageAsync(string image, CancellationToken ct = default)
+    {
+        image = image?.Trim() ?? "";
+        if (image.Length == 0) return Result<string>.Fail("Enter an image, e.g. ghcr.io/owner/app:1.0.");
+        if (image.Any(char.IsWhiteSpace)) return Result<string>.Fail("An image reference cannot contain spaces.");
+        if (image.StartsWith('-')) return Result<string>.Fail("An image reference cannot start with '-'.");
+
+        var r = await docker.RunAsync(["manifest", "inspect", image], timeout: TestTimeout, ct: ct);
+        if (r.Success) return Result<string>.Ok($"Access to {image} works.");
+        var error = r.StdErr.Trim();
+        return Result<string>.Fail(error.Length > 0 ? error : $"docker manifest inspect failed (exit {r.ExitCode}).");
     }
 
     /// <summary>

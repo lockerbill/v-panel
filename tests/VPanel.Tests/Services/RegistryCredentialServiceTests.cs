@@ -163,6 +163,40 @@ public class RegistryCredentialServiceTests
         foreach (var i in Enumerable.Range(1, 8)) Assert.Equal("bob:" + FakeToken, AuthFor(path, $"registry{i}.local"));
     }
 
+    [Fact]
+    public async Task Test_image_runs_manifest_inspect()
+    {
+        await using var host = await ServiceTestHost.CreateAsync();
+        var registries = host.Get<RegistryCredentialService>();
+        host.Runner
+            .Before(a => a is ["manifest", "inspect", "ghcr.io/a/b:1"], new ProcessResult(0, "{}", ""))
+            .Before(a => a is ["manifest", "inspect", "ghcr.io/a/private:1"], new ProcessResult(1, "", "  error from registry: unauthorized\n"));
+
+        var ok = await registries.TestImageAsync("  ghcr.io/a/b:1 ");
+        Assert.True(ok.Success, string.Join("; ", ok.Errors));
+        Assert.False(string.IsNullOrWhiteSpace(ok.Value));
+        var call = host.Runner.CallsSnapshot().Single(c => c.Arguments.FirstOrDefault() == "manifest");
+        Assert.Equal(["manifest", "inspect", "ghcr.io/a/b:1"], call.Arguments);
+        Assert.Equal(TimeSpan.FromSeconds(30), call.Timeout);
+
+        var refused = await registries.TestImageAsync("ghcr.io/a/private:1");
+        Assert.False(refused.Success);
+        Assert.Equal(["error from registry: unauthorized"], refused.Errors);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("a b")]
+    [InlineData("--help")]
+    public async Task Test_image_rejects_options_and_blanks(string image)
+    {
+        await using var host = await ServiceTestHost.CreateAsync();
+        var result = await host.Get<RegistryCredentialService>().TestImageAsync(image);
+        Assert.False(result.Success);
+        Assert.DoesNotContain(host.Runner.CallsSnapshot(), c => c.Arguments.FirstOrDefault() == "manifest");
+    }
+
     private static string DataDir(ServiceTestHost host) => Path.Combine(host.Root, "data");
 
     /// <summary>Runs a docker command with a marker argument and returns that call (background workers also call docker).</summary>

@@ -124,5 +124,57 @@ public sealed class DockerComposeHandlerTests : IDisposable
         Assert.Equal(InstanceStatus.Running, states["other"].Status);
     }
 
+    [Theory]
+    [InlineData("Error response from daemon: error from registry: unauthorized", true)]
+    [InlineData("error from registry: denied", true)]
+    [InlineData("pull access denied for foo, repository does not exist or may require 'docker login'", true)]
+    [InlineData("no basic auth credentials", true)]
+    [InlineData("permission denied while trying to connect to the docker API", false)]
+    [InlineData("manifest unknown", false)]
+    public void Detects_registry_access_errors(string output, bool expected) =>
+        Assert.Equal(expected, DockerComposeHandler.IsRegistryAccessError(output));
+
+    [Fact]
+    public async Task Deploy_hints_at_registries_when_pull_is_refused()
+    {
+        _runner
+            .On(a => FakeProcessRunner.IsCompose(a, "config"), new ProcessResult(0, ConfigJson.Replace("__ROOT__", _root), ""))
+            .On(a => FakeProcessRunner.IsCompose(a, "pull"), new ProcessResult(1, "", "error from registry: unauthorized"))
+            .On(a => FakeProcessRunner.IsCompose(a, "ps"), new ProcessResult(0, "{\"Name\":\"vp-shop-01-web-1\",\"State\":\"running\"}\n", ""));
+        var log = new ListDeploymentLog();
+
+        var result = await Handler().ExecuteAsync(DeploymentAction.Deploy,
+            new InstanceOperationContext(TestData.Instance(appsRoot: _root), TestData.Settings(_root), log), null, default);
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal(["config", "pull", "up", "ps"], _runner.ComposeCommands);
+        Assert.Contains("warn: Image pull reported errors; continuing with locally available images.", log.Lines);
+        Assert.Contains("warn: The registry refused access. For private images, add or update the login on the Registries page.", log.Lines);
+    }
+
+    [Fact]
+    public async Task Deploy_does_not_hint_at_registries_for_other_pull_errors()
+    {
+        _runner
+            .On(a => FakeProcessRunner.IsCompose(a, "config"), new ProcessResult(0, ConfigJson.Replace("__ROOT__", _root), ""))
+            .On(a => FakeProcessRunner.IsCompose(a, "pull"), new ProcessResult(1, "", "manifest unknown"));
+        var log = new ListDeploymentLog();
+
+        await Handler().ExecuteAsync(DeploymentAction.Deploy,
+            new InstanceOperationContext(TestData.Instance(appsRoot: _root), TestData.Settings(_root), log), null, default);
+
+        Assert.Contains("warn: Image pull reported errors; continuing with locally available images.", log.Lines);
+        Assert.DoesNotContain(log.Lines, l => l.Contains("Registries page"));
+    }
+
+    private sealed class ListDeploymentLog : IDeploymentLog
+    {
+        public List<string> Lines { get; } = [];
+        public void Info(string message) => Lines.Add("info: " + message);
+        public void Warn(string message) => Lines.Add("warn: " + message);
+        public void Error(string message) => Lines.Add("error: " + message);
+        public void Output(string line) => Lines.Add(line);
+    }
+
     public void Dispose() => Directory.Delete(_root, true);
 }
