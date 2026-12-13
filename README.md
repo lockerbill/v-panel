@@ -78,7 +78,7 @@ Khi dùng image GHCR thì thay bằng `pull` rồi `up -d`. Các app đang chạ
 
 | Thư mục | Nội dung |
 |---|---|
-| `data/` | SQLite và key mã hoá |
+| `data/` | SQLite, key mã hoá và login registry (`data/docker/`) |
 | `apps/` | File của từng instance |
 | `caddy/` | Cấu hình Caddy |
 
@@ -97,7 +97,7 @@ Workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) chạy test cho 
 - push lên `main` tạo tag `latest`;
 - tag `v1.2.3` tạo tag `1.2.3` và `1.2`.
 
-Lần đầu, package GHCR ở chế độ private. Vào *Package settings* để chuyển sang public, hoặc chạy `docker login ghcr.io` trên server.
+Lần đầu, package GHCR ở chế độ private. Vào *Package settings* để chuyển sang public, hoặc chạy `docker login ghcr.io` trên server. Lệnh `docker login` trên server chỉ dùng để pull image của chính v-panel; image private của các app thì xem mục [Image private](#image-private).
 
 ## Truy cập v-panel
 
@@ -188,6 +188,24 @@ v-panel có MCP server ở `/mcp` để Claude Code, Codex... tạo app, tạo i
 3. Yêu cầu agent, ví dụ: *"Cài https://github.com/owner/repo lên server qua v-panel, public ở https://app.example.com"*.
 
 Token có toàn quyền admin. Mọi thao tác qua MCP ghi audit log dưới tên `mcp:<token>`. Cấu hình Codex, danh sách tool và quy trình cài app xem ở [docs/mcp.md](docs/mcp.md).
+
+## Image private
+
+v-panel chạy docker CLI **bên trong** container `vpanel`, nên CLI đọc login từ `~/.docker/config.json` của container chứ không phải của host. Vì vậy `docker login` trên host không có tác dụng khi v-panel deploy app, còn `docker login` bên trong container thì mất khi container được tạo lại lúc update. Deploy image private khi chưa có login sẽ báo `unauthorized` hoặc `denied` lúc pull, và log deploy gợi ý mở trang **Registries**.
+
+Cách làm:
+
+1. Mở trang **Registries**, bấm **New login**, nhập registry (mặc định `ghcr.io`; Docker Hub là `docker.io`), username và password hoặc token. Với `ghcr.io`, tạo GitHub token loại classic chỉ có quyền `read:packages`.
+2. Ở khung **Test access**, nhập một image (ví dụ `ghcr.io/owner/app:1.0`) rồi bấm **Test**. Nút này chạy `docker manifest inspect`, đi đúng đường login mà deploy dùng.
+3. Deploy như bình thường. Khi sửa login, để trống ô password thì giữ password cũ.
+
+Login lưu trong DB, password được mã hoá. Từ DB, v-panel sinh file `{DataDir}/docker/config.json` (bản Docker là `/opt/vpanel/data/docker/config.json`) theo định dạng của docker và đặt `DOCKER_CONFIG` trỏ vào thư mục đó cho mọi lệnh docker. File được ghi lại khi lưu, khi xoá và mỗi lần v-panel khởi động, nên login không mất khi update.
+
+> **Lưu ý**
+> - File `config.json` chứa token ở dạng base64, **không mã hoá**, vì docker CLI cần đọc được. File để quyền 600, thư mục quyền 700. Hãy giữ kín thư mục `data`, kể cả các bản backup của nó, như với các file `.env` và thư mục `keys`.
+> - Khi đã lưu ít nhất một login, v-panel **chỉ** dùng các login này và bỏ qua `~/.docker/config.json`. Login nào cần cho app thì thêm vào trang Registries. Xoá login cuối cùng thì file bị xoá và docker CLI dùng lại `~/.docker/config.json` như trước.
+> - Bản cài bằng systemd: docker cũng tìm plugin trong `$DOCKER_CONFIG/cli-plugins`. Nếu compose được cài vào `~/.docker/cli-plugins` của user `vpanel` thay vì gói `docker-compose-plugin` của hệ thống, hãy cài lại bằng gói hệ thống trước khi lưu login.
+> - Mất key mã hoá (ví dụ restore DB mà thiếu thư mục `keys`) thì login không giải mã được sẽ bị bỏ qua, v-panel vẫn khởi động. Mở trang Registries và nhập lại password cho login đó.
 
 ## PostgreSQL dùng chung (bản 18)
 

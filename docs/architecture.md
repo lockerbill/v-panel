@@ -50,6 +50,7 @@ Image được build đa kiến trúc (amd64/arm64): stage SDK chạy native r�
 - **AppVolume** là external volume khai báo tay.
 - **AppInstance** (bảng `Instances`) là một bản deploy. Nó có slug (tên compose project là `vp-<slug>`, hoặc `ComposeProjectName` với stack import), Public URL, thư mục cài, `.env` override (mã hoá), compose override, proxy service/port, trạng thái, `DeployedConfigHash` và `ServerId` (v1 luôn là `local`).
 - **Deployment** là một job (Deploy/Start/Stop/Restart/Down/Remove). Mỗi job lưu log, lỗi, snapshot compose và `.env` lúc deploy, và hash cấu hình.
+- **RegistryCredential** là login của một container registry (mỗi host một dòng, ví dụ `ghcr.io`, `docker.io`), password mã hoá. `RegistryCredentialService` sinh từ bảng này file `{DataDir}/docker/config.json` (`DockerAuthFile`, quyền 600) mỗi khi lưu, xoá và lúc khởi động. DB là nguồn gốc, file chỉ là bản sinh ra.
 - **Setting** lưu cấu hình runtime dạng JSON. **AuditLog** ghi lại ai làm gì.
 
 Hash cấu hình được tính trên các file render ra cộng các thông số proxy. Hash hiện tại khác `DeployedConfigHash` thì UI báo "changes not deployed". Sửa template của app cũng làm mọi instance của app đó hiện cảnh báo này.
@@ -60,7 +61,7 @@ Hash cấu hình được tính trên các file render ra cộng các thông s�
 2. Validate offline bằng YamlDotNet, kiểm tra thư mục cài nằm trong `AppsRoot` (`PathGuard` chặn cả `..` lẫn symlink trỏ ra ngoài).
 3. Ghi file (`.env` để quyền 600) và đảm bảo network dùng chung đã tồn tại.
 4. Chạy `docker compose config --format json` để Docker validate và trả về model đã nội suy. Từ model đó, tạo trước các external network/volume và thư mục bind.
-5. `pull --ignore-buildable`, rồi `up -d --remove-orphans` (thêm `--build` nếu có `build:`), rồi `ps` để xác định trạng thái.
+5. `pull --ignore-buildable`, rồi `up -d --remove-orphans` (thêm `--build` nếu có `build:`), rồi `ps` để xác định trạng thái. Khi có login registry đã lưu (file `{DataDir}/docker/config.json` tồn tại), `DockerCli.RunAsync` đặt `DOCKER_CONFIG={DataDir}/docker` cho mọi lệnh docker, nên pull dùng các login đó thay cho `~/.docker/config.json`. Pull bị registry từ chối thì log gợi ý mở trang Registries.
 6. Worker lưu trạng thái rồi `ProxyRouteService` tính lại toàn bộ bảng route từ DB và gọi `IReverseProxyProvider.ApplyAsync`.
 
 Lệnh docker luôn được gọi qua `ProcessStartInfo.ArgumentList`, không đi qua shell. Job của cùng một instance chạy tuần tự, còn các instance khác nhau chạy song song (giới hạn bởi `MaxConcurrentDeployments`). Khi v-panel khởi động lại, job đang chạy dở bị đánh dấu Failed và job đang chờ được đưa lại vào hàng đợi.
