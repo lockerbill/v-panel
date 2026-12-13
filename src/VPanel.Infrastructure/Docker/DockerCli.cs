@@ -9,9 +9,20 @@ public sealed class DockerCli(IProcessRunner runner, IOptions<VPanelOptions> opt
 {
     private string Binary => options.Value.DockerBinary;
 
+    /// <remarks>
+    /// When registry logins are saved in v-panel (<see cref="DockerAuthFile"/>), docker reads them through <c>DOCKER_CONFIG</c>
+    /// instead of <c>~/.docker/config.json</c>. Without saved logins the environment is left untouched.
+    /// </remarks>
     public Task<ProcessResult> RunAsync(IEnumerable<string> args, Action<string>? onOutput = null, string? workingDir = null,
-        TimeSpan? timeout = null, CancellationToken ct = default) =>
-        runner.RunAsync(new ProcessSpec(Binary, args.ToList()) { WorkingDirectory = workingDir, Timeout = timeout }, onOutput, ct);
+        TimeSpan? timeout = null, CancellationToken ct = default)
+    {
+        var dataDir = options.Value.DataDir;
+        var environment = File.Exists(DockerAuthFile.PathFor(dataDir))
+            ? new Dictionary<string, string> { ["DOCKER_CONFIG"] = DockerAuthFile.DirFor(dataDir) }
+            : null;
+        return runner.RunAsync(new ProcessSpec(Binary, args.ToList()) { WorkingDirectory = workingDir, Timeout = timeout, Environment = environment },
+            onOutput, ct);
+    }
 
     public static List<string> ComposeArgs(string project, string dir, bool withOverride, params string[] tail) =>
         ComposeArgs(project, dir, RenderedInstance.ComposeFile, withOverride, tail);

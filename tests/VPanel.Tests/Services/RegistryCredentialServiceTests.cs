@@ -1,7 +1,12 @@
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using VPanel.Core.Abstractions;
 using VPanel.Infrastructure.Data;
+using VPanel.Infrastructure.Docker;
+using VPanel.Infrastructure.Seed;
 using VPanel.Infrastructure.Services;
+using VPanel.Tests.Engine;
 
 namespace VPanel.Tests.Services;
 
@@ -87,6 +92,99 @@ public class RegistryCredentialServiceTests
         Assert.Contains(audit, a => a is { Action: "registry.save", Target: "ghcr.io" });
         Assert.Contains(audit, a => a is { Action: "registry.delete", Target: "ghcr.io" });
         Assert.DoesNotContain(audit, a => $"{a.User} {a.Action} {a.Target} {a.Detail}".Contains(FakeToken));
+    }
+
+    [Fact]
+    public async Task Docker_commands_use_the_saved_login()
+    {
+        await using var host = await ServiceTestHost.CreateAsync();
+        var registries = host.Get<RegistryCredentialService>();
+        var docker = host.Get<DockerCli>();
+        var dataDir = DataDir(host);
+
+        Assert.Null((await RunMarkedAsync(host, docker, "before")).Environment);
+
+        var saved = await registries.SaveAsync("ghcr.io", "bob", FakeToken, "admin");
+        Assert.True(saved.Success, string.Join("; ", saved.Errors));
+        Assert.True(File.Exists(DockerAuthFile.PathFor(dataDir)));
+        var withLogin = await RunMarkedAsync(host, docker, "saved");
+        Assert.Equal(DockerAuthFile.DirFor(dataDir), withLogin.Environment?["DOCKER_CONFIG"]);
+
+        Assert.True((await registries.DeleteAsync(saved.Value!.Id, "admin")).Success);
+        Assert.False(File.Exists(DockerAuthFile.PathFor(dataDir)));
+        Assert.Null((await RunMarkedAsync(host, docker, "deleted")).Environment);
+
+        Assert.DoesNotContain(host.Runner.CallsSnapshot(), c => c.Arguments.Any(a => a.Contains(FakeToken)));
+    }
+
+    [Fact]
+    public async Task Startup_rebuilds_the_file()
+    {
+        await using var host = await ServiceTestHost.CreateAsync();
+        Assert.True((await host.Get<RegistryCredentialService>().SaveAsync("ghcr.io", "bob", FakeToken, "admin")).Success);
+        var path = DockerAuthFile.PathFor(DataDir(host));
+        File.Delete(path);
+
+        await VPanelInitializer.InitializeAsync(host.Services);
+
+        Assert.Equal("bob:" + FakeToken, AuthFor(path, "ghcr.io"));
+    }
+
+    [Fact]
+    public async Task Unreadable_password_does_not_break_startup()
+    {
+        await using var host = await ServiceTestHost.CreateAsync();
+        var registries = host.Get<RegistryCredentialService>();
+        Assert.True((await registries.SaveAsync("ghcr.io", "bob", FakeToken, "admin")).Success);
+        Assert.True((await registries.SaveAsync("docker.io", "bob", FakeToken, "admin")).Success);
+        await ExecuteSqlAsync(host, "UPDATE RegistryCredentials SET Password = 'dp1:broken' WHERE Server = 'ghcr.io'");
+
+        await VPanelInitializer.InitializeAsync(host.Services);
+        var path = DockerAuthFile.PathFor(DataDir(host));
+        Assert.Null(AuthFor(path, "ghcr.io"));
+        Assert.Equal("bob:" + FakeToken, AuthFor(path, "https://index.docker.io/v1/"));
+
+        Assert.Equal(["docker.io", "ghcr.io"], (await registries.ListAsync()).Select(r => r.Server));
+        var resaved = await registries.SaveAsync("ghcr.io", "bob", FakeToken + "-new", "admin");
+        Assert.True(resaved.Success, string.Join("; ", resaved.Errors));
+        Assert.Equal("bob:" + FakeToken + "-new", AuthFor(path, "ghcr.io"));
+    }
+
+    [Fact]
+    public async Task Concurrent_saves_all_reach_the_file()
+    {
+        await using var host = await ServiceTestHost.CreateAsync();
+        var registries = host.Get<RegistryCredentialService>();
+        var results = await Task.WhenAll(Enumerable.Range(1, 8)
+            .Select(i => Task.Run(() => registries.SaveAsync($"registry{i}.local", "bob", FakeToken, "admin"))));
+        Assert.All(results, r => Assert.True(r.Success, string.Join("; ", r.Errors)));
+
+        var path = DockerAuthFile.PathFor(DataDir(host));
+        foreach (var i in Enumerable.Range(1, 8)) Assert.Equal("bob:" + FakeToken, AuthFor(path, $"registry{i}.local"));
+    }
+
+    private static string DataDir(ServiceTestHost host) => Path.Combine(host.Root, "data");
+
+    /// <summary>Runs a docker command with a marker argument and returns that call (background workers also call docker).</summary>
+    private static async Task<ProcessSpec> RunMarkedAsync(ServiceTestHost host, DockerCli docker, string marker)
+    {
+        var tag = $"registry-test-{marker}";
+        await docker.RunAsync(["version", "--format", tag]);
+        return host.Runner.CallsSnapshot().Single(c => c.Arguments.Contains(tag));
+    }
+
+    private static string? AuthFor(string configPath, string key) =>
+        JsonDocument.Parse(File.ReadAllText(configPath)).RootElement.GetProperty("auths").TryGetProperty(key, out var e)
+            ? DockerAuthFileTests.Decode(e)
+            : null;
+
+    private static async Task ExecuteSqlAsync(ServiceTestHost host, string sql)
+    {
+        await using var conn = new SqliteConnection($"Data Source={Path.Combine(DataDir(host), "vpanel.db")}");
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        await cmd.ExecuteNonQueryAsync();
     }
 
     internal static async Task<string> StoredPasswordAsync(ServiceTestHost host)
