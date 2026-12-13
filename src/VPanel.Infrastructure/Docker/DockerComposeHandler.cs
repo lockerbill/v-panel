@@ -111,7 +111,12 @@ public sealed class DockerComposeHandler(DockerCli docker, ILogger<DockerCompose
         string[] pullArgs = pullFirst ? ["pull", "--ignore-pull-failures"] : ["pull", "--ignore-buildable"];
         var pull = await docker.RunAsync(DockerCli.ComposeArgs(instance.ProjectName, dir, composeFile, withOverride, pullArgs),
             log.Output, dir, PullTimeout, ct);
-        if (!pull.Success) log.Warn("Image pull reported errors; continuing with locally available images.");
+        if (!pull.Success)
+        {
+            log.Warn("Image pull reported errors; continuing with locally available images.");
+            if (IsRegistryAccessError(pull.Combined))
+                log.Warn("The registry refused access. For private images, add or update the login on the Registries page.");
+        }
 
         log.Info("Starting containers (docker compose up -d)");
         var upArgs = new List<string> { "up", "-d", "--remove-orphans" };
@@ -122,6 +127,24 @@ public sealed class DockerComposeHandler(DockerCli docker, ILogger<DockerCompose
         var status = await QueryStatusAsync(instance.ProjectName, dir, composeFile, withOverride, ct);
         log.Info($"Instance status: {status}");
         return new OperationResult(true, status, null, rendered.ConfigHash, rendered.Compose, rendered.Env, rendered.ProxyAlias);
+    }
+
+    private static readonly string[] RegistryAccessMarkers = ["unauthorized", "no basic auth credentials", "authentication required"];
+
+    /// <summary>
+    /// True when docker output says a registry refused access (missing or wrong login). "permission denied" is excluded:
+    /// it is how docker reports that the socket itself is not accessible.
+    /// </summary>
+    internal static bool IsRegistryAccessError(string output)
+    {
+        if (string.IsNullOrEmpty(output)) return false;
+        foreach (var marker in RegistryAccessMarkers)
+            if (output.Contains(marker, StringComparison.OrdinalIgnoreCase)) return true;
+        const string denied = "denied";
+        for (var i = output.IndexOf(denied, StringComparison.OrdinalIgnoreCase); i >= 0;
+             i = output.IndexOf(denied, i + denied.Length, StringComparison.OrdinalIgnoreCase))
+            if (!output.AsSpan(0, i).EndsWith("permission ", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 
     private static OperationResult Fail(string error, RenderedInstance r) =>

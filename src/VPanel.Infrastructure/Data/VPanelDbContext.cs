@@ -15,6 +15,7 @@ public class VPanelDbContext(DbContextOptions<VPanelDbContext> options, ISecretP
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<ApiToken> ApiTokens => Set<ApiToken>();
+    public DbSet<RegistryCredential> RegistryCredentials => Set<RegistryCredential>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -93,6 +94,14 @@ public class VPanelDbContext(DbContextOptions<VPanelDbContext> options, ISecretP
             e.Property(x => x.TokenHash).HasMaxLength(64);
             e.Property(x => x.Prefix).HasMaxLength(16);
             e.Property(x => x.CreatedBy).HasMaxLength(128);
+        });
+
+        b.Entity<RegistryCredential>(e =>
+        {
+            e.HasIndex(x => x.Server).IsUnique();
+            e.Property(x => x.Server).HasMaxLength(255).UseCollation("NOCASE");
+            e.Property(x => x.Username).HasMaxLength(255);
+            e.Property(x => x.Password).HasConversion(secret);
         });
 
         b.Entity<Setting>(e => e.HasKey(x => x.Key));

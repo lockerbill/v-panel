@@ -39,6 +39,10 @@ public static class VPanelInitializer
             }
         }
 
+        // Rebuild the docker config file from the saved registry logins (it is derived data; the database is the source).
+        try { await services.GetRequiredService<RegistryCredentialService>().SyncAuthFileAsync(ct); }
+        catch (Exception ex) { logger.LogWarning("Could not write the docker registry logins file: {Message}", ex.Message); }
+
         var settingsService = services.GetRequiredService<SettingsService>();
         if (seededInfra)
         {

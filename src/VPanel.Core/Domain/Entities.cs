@@ -183,6 +183,15 @@ public class ApiToken : Entity
     public bool IsExpired(DateTimeOffset now) => ExpiresAt is { } e && e <= now;
 }
 
+/// <summary>Login for a container registry (one per host), used to pull private images on deploy.</summary>
+public class RegistryCredential : Entity
+{
+    public string Server { get; set; } = "";
+    public string Username { get; set; } = "";
+    /// <summary>Password or access token (encrypted at rest).</summary>
+    public string Password { get; set; } = "";
+}
+
 public class Setting
 {
     public string Key { get; set; } = "";

@@ -49,6 +49,7 @@ public static class DependencyInjection
         services.AddSingleton<AuditService>();
         services.AddSingleton<UserService>();
         services.AddSingleton<ApiTokenService>();
+        services.AddSingleton<RegistryCredentialService>();
         services.AddSingleton<AppService>();
         services.AddSingleton<InstanceService>();
         services.AddSingleton<DeploymentService>();

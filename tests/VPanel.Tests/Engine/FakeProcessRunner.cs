@@ -8,6 +8,12 @@ internal sealed class FakeProcessRunner : IProcessRunner
     private readonly List<(Func<IReadOnlyList<string>, bool> Match, Func<ProcessSpec, ProcessResult> Respond)> _rules = [];
     public List<ProcessSpec> Calls { get; } = [];
 
+    /// <summary>Copy of <see cref="Calls"/> that is safe to enumerate while background workers keep calling.</summary>
+    public List<ProcessSpec> CallsSnapshot()
+    {
+        lock (_rules) return [.. Calls];
+    }
+
     public FakeProcessRunner On(Func<IReadOnlyList<string>, bool> match, ProcessResult result) => On(match, _ => result);
 
     public FakeProcessRunner On(Func<IReadOnlyList<string>, bool> match, Func<ProcessSpec, ProcessResult> respond)

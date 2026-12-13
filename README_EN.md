@@ -78,7 +78,7 @@ When using the GHCR image, run `pull` and then `up -d` instead. Running apps are
 
 | Folder | Contents |
 |---|---|
-| `data/` | SQLite database and encryption keys |
+| `data/` | SQLite database, encryption keys and registry logins (`data/docker/`) |
 | `apps/` | Files of every instance |
 | `caddy/` | Caddy configuration |
 
@@ -97,7 +97,7 @@ The [`.github/workflows/ci.yml`](.github/workflows/ci.yml) workflow runs the tes
 - a push to `main` produces the `latest` tag;
 - a `v1.2.3` tag produces the `1.2.3` and `1.2` tags.
 
-The GHCR package starts out private. Make it public in its *Package settings*, or run `docker login ghcr.io` on the server.
+The GHCR package starts out private. Make it public in its *Package settings*, or run `docker login ghcr.io` on the server. A `docker login` on the server is only used to pull v-panel's own image; for private app images, see [Private images](#private-images).
 
 ## Accessing v-panel
 
@@ -188,6 +188,24 @@ v-panel exposes an MCP server at `/mcp` so that Claude Code, Codex and other age
 3. Ask the agent, e.g. *"Install https://github.com/owner/repo on my server through v-panel, served at https://app.example.com"*.
 
 A token has full admin rights. Every MCP action is recorded in the audit log as `mcp:<token>`. Codex configuration, the tool list and the install workflow are in [docs/mcp.md](docs/mcp.md) (Vietnamese).
+
+## Private images
+
+v-panel runs the docker CLI **inside** the `vpanel` container, so the CLI reads logins from the container's `~/.docker/config.json`, not the host's. A `docker login` on the host therefore has no effect on app deploys, and a `docker login` inside the container is lost when the container is recreated on update. Deploying a private image without a login fails the pull with `unauthorized` or `denied`, and the deploy log points to the **Registries** page.
+
+How to set it up:
+
+1. Open the **Registries** page, click **New login** and enter the registry (`ghcr.io` by default; Docker Hub is `docker.io`), the username and the password or token. For `ghcr.io`, create a GitHub classic token with only the `read:packages` scope.
+2. In the **Test access** box, enter an image (e.g. `ghcr.io/owner/app:1.0`) and click **Test**. It runs `docker manifest inspect`, which uses the same logins as deploys.
+3. Deploy as usual. When editing a login, leave the password blank to keep the current one.
+
+Logins are stored in the database with the password encrypted. From there, v-panel generates `{DataDir}/docker/config.json` (`/opt/vpanel/data/docker/config.json` with Docker) in docker's format and points `DOCKER_CONFIG` at that folder for every docker command. The file is rewritten on every save and delete and at every start, so logins survive updates.
+
+> **Notes**
+> - `config.json` holds the tokens base64-encoded, **not encrypted**, because the docker CLI must read them. The file is mode 600 and its folder 700. Keep the `data` folder private, including its backups, as you already do for the `.env` files and the `keys` folder.
+> - Once at least one login is saved, v-panel uses **only** these logins and ignores `~/.docker/config.json`. Add every login your apps need on the Registries page. Deleting the last login deletes the file, and the docker CLI goes back to `~/.docker/config.json`.
+> - systemd installs: docker also looks for plugins in `$DOCKER_CONFIG/cli-plugins`. If compose was installed into the `vpanel` user's `~/.docker/cli-plugins` instead of the system `docker-compose-plugin` package, reinstall it system-wide before saving a login.
+> - If the encryption keys are lost (e.g. the database is restored without the `keys` folder), logins that cannot be decrypted are skipped and v-panel still starts. Open the Registries page and enter the password again.
 
 ## Shared PostgreSQL (version 18)
 
