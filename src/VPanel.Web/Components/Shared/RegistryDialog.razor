@@ -1,0 +1,67 @@
+@* Adds a container registry login, or updates one (when Existing is given). The password is never shown or pre-filled. *@
+@inject RegistryCredentialService Registries
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(IsEdit ? $"Edit login for '{Existing!.Server}'" : "New registry login")</MudText>
+    </TitleContent>
+    <DialogContent>
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Variant="Variant.Outlined" Class="mb-3">@_error</MudAlert>
+        }
+        <MudTextField @bind-Value="_server" Label="Registry" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3"
+                      Disabled="IsEdit" AutoFocus="!IsEdit"
+                      HelperText="Host name only, e.g. ghcr.io, docker.io or registry.example.com:5000." />
+        <MudTextField @bind-Value="_username" Label="Username" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3"
+                      AutoFocus="IsEdit" UserAttributes="_noAutofillUser" />
+        <MudTextField @bind-Value="_password" Label="Password or token" InputType="InputType.Password" Variant="Variant.Outlined"
+                      Margin="Margin.Dense" UserAttributes="_noAutofillPassword"
+                      HelperText="@(IsEdit ? "Leave blank to keep the current one." : "For ghcr.io, use a GitHub classic token with only the read:packages scope.")" />
+        @if (IsEdit)
+        {
+            <MudText Typo="Typo.body2" Class="vp-muted mt-2">For ghcr.io, use a GitHub classic token with only the read:packages scope.</MudText>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="_busy">@(IsEdit ? "Save" : "Add login")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public RegistryCredentialInfo? Existing { get; set; }
+    [Parameter] public string? User { get; set; }
+
+    // Keep the browser from filling in the v-panel login.
+    private readonly Dictionary<string, object?> _noAutofillUser = new() { ["autocomplete"] = "off" };
+    private readonly Dictionary<string, object?> _noAutofillPassword = new() { ["autocomplete"] = "new-password" };
+
+    private bool IsEdit => Existing is not null;
+    private string _server = "ghcr.io";
+    private string _username = "";
+    private string _password = "";
+    private string? _error;
+    private bool _busy;
+
+    protected override void OnParametersSet()
+    {
+        if (Existing is null) return;
+        _server = Existing.Server;
+        _username = Existing.Username;
+    }
+
+    private async Task SaveAsync()
+    {
+        _error = null;
+        _busy = true;
+        try
+        {
+            var result = await Registries.SaveAsync(_server, _username, _password, User);
+            if (result.Success) MudDialog.Close(DialogResult.Ok(result.Value));
+            else _error = string.Join(" ", result.Errors);
+        }
+        finally { _busy = false; }
+    }
+}

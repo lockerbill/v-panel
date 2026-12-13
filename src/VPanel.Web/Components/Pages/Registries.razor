@@ -1,0 +1,123 @@
+@page "/registries"
+@inject RegistryCredentialService Credentials
+@inject CurrentUser Me
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>Registries · v-panel</PageTitle>
+
+<PageHeader Title="Registries" Subtitle="Logins for container registries (ghcr.io, Docker Hub...), used to pull private images when deploying.">
+    <Actions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync">New login</MudButton>
+    </Actions>
+</PageHeader>
+
+<MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mb-4">
+    Once a login is saved here, v-panel uses only these logins and ignores <code>~/.docker/config.json</code>.
+</MudAlert>
+
+<MudPaper Outlined="true" Class="vp-card vp-card-flush">
+    <MudTable T="RegistryCredentialInfo" Items="_logins" Hover="true" Dense="true" Elevation="0" Loading="_logins is null" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh>Registry</MudTh>
+            <MudTh>Username</MudTh>
+            <MudTh>Updated</MudTh>
+            <MudTh Style="text-align:right">Actions</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Registry"><div class="vp-cell-title"><b>@context.Server</b></div></MudTd>
+            <MudTd DataLabel="Username" Class="vp-mono">@context.Username</MudTd>
+            <MudTd DataLabel="Updated" Class="vp-muted vp-nowrap">@Dashboard.Ago(context.UpdatedAt)</MudTd>
+            <MudTd DataLabel="Actions" Style="text-align:right" Class="vp-nowrap">
+                <MudTooltip Text="Edit">
+                    <MudIconButton Icon="@Icons.Material.Outlined.Edit" Size="Size.Small"
+                                   OnClick="() => EditAsync(context)" aria-label="@($"Edit {context.Server}")" />
+                </MudTooltip>
+                <MudTooltip Text="Delete">
+                    <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" Color="Color.Error"
+                                   OnClick="() => DeleteAsync(context)" aria-label="@($"Delete {context.Server}")" />
+                </MudTooltip>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <div class="vp-empty">No registry logins yet. Add one to deploy private images, e.g. from ghcr.io.</div>
+        </NoRecordsContent>
+    </MudTable>
+</MudPaper>
+
+<MudPaper Outlined="true" Class="vp-card pa-5 mt-4">
+    <MudText Typo="Typo.h6" Class="mb-1">Test access</MudText>
+    <MudText Typo="Typo.body2" Class="vp-muted mb-3">
+        Checks that an image can be read with the saved logins, the same way deploys pull it (<code>docker manifest inspect</code>).
+    </MudText>
+    <div class="d-flex flex-wrap gap-2 align-center">
+        <MudTextField @bind-Value="_image" Label="Image" Placeholder="ghcr.io/owner/app:1.0" Variant="Variant.Outlined" Margin="Margin.Dense"
+                      Class="vp-mono-input" Style="min-width:min(100%, 320px)" OnKeyDown="TestOnEnterAsync" Immediate="true" />
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Verified"
+                   OnClick="TestAsync" Disabled="_testing">@(_testing ? "Testing..." : "Test")</MudButton>
+    </div>
+    @if (_test is not null)
+    {
+        <MudAlert Severity="@(_test.Success ? Severity.Success : Severity.Error)" Dense="true" Variant="Variant.Outlined" Class="mt-3">
+            @if (_test.Success) { @_test.Value }
+            else { <span class="vp-mono" style="white-space:pre-wrap; overflow-wrap:anywhere">@string.Join("\n", _test.Errors)</span> }
+        </MudAlert>
+    }
+</MudPaper>
+
+@code {
+    private List<RegistryCredentialInfo>? _logins;
+    private string? _me;
+    private string _image = "";
+    private bool _testing;
+    private Result<string>? _test;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _me = await Me.NameAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => _logins = await Credentials.ListAsync();
+
+    private Task AddAsync() => OpenDialogAsync("New registry login", null);
+
+    private Task EditAsync(RegistryCredentialInfo login) => OpenDialogAsync($"Edit login for '{login.Server}'", login);
+
+    private async Task OpenDialogAsync(string title, RegistryCredentialInfo? existing)
+    {
+        var dialog = await Dialogs.ShowAsync<RegistryDialog>(title,
+            new DialogParameters<RegistryDialog> { { x => x.Existing, existing }, { x => x.User, _me } },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, BackdropClick = false });
+        var result = await dialog.Result;
+        if (result is { Canceled: false, Data: RegistryCredentialInfo saved })
+            Snackbar.Add($"Login for {saved.Server} saved.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync(RegistryCredentialInfo login)
+    {
+        var confirm = await Dialogs.ShowMessageBoxAsync("Delete login",
+            $"Delete the login for '{login.Server}'? Private images from it can no longer be pulled.",
+            yesText: "Delete", cancelText: "Cancel");
+        if (confirm != true) return;
+        var result = await Credentials.DeleteAsync(login.Id, _me);
+        if (!result.Success) Snackbar.Add(string.Join(" ", result.Errors), Severity.Error);
+        else Snackbar.Add("Login deleted.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task TestOnEnterAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await TestAsync();
+    }
+
+    private async Task TestAsync()
+    {
+        if (_testing) return;
+        _testing = true;
+        _test = null;
+        try { _test = await Credentials.TestImageAsync(_image); }
+        finally { _testing = false; }
+    }
+}
