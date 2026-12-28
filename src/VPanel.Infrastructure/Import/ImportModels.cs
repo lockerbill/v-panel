@@ -1,5 +1,6 @@
 using VPanel.Core.Configuration;
 using VPanel.Core.Domain;
+using VPanel.Infrastructure.Docker;
 using VPanel.Infrastructure.Proxy;
 
 namespace VPanel.Infrastructure.Import;
@@ -41,32 +42,11 @@ public sealed record StackService(
     IReadOnlyList<int> PublishedPorts,
     IReadOnlyList<MountRef> Mounts)
 {
-    /// <summary>Image name without registry, path and tag (e.g. "caddy" for docker.io/library/caddy:2).</summary>
-    public string? ImageBase
-    {
-        get
-        {
-            if (string.IsNullOrWhiteSpace(Image)) return null;
-            var name = Image.Split('@')[0];
-            var slash = name.LastIndexOf('/');
-            if (slash >= 0) name = name[(slash + 1)..];
-            var colon = name.IndexOf(':');
-            return (colon >= 0 ? name[..colon] : name).ToLowerInvariant();
-        }
-    }
+    /// <inheritdoc cref="ImageName.Base"/>
+    public string? ImageBase => ImageName.Base(Image);
 
-    /// <summary>Image repository without tag (e.g. "cloudflare/cloudflared").</summary>
-    public string? ImageRepository
-    {
-        get
-        {
-            if (string.IsNullOrWhiteSpace(Image)) return null;
-            var name = Image.Split('@')[0];
-            var lastSlash = name.LastIndexOf('/');
-            var colon = name.IndexOf(':', lastSlash + 1);
-            return (colon >= 0 ? name[..colon] : name).ToLowerInvariant();
-        }
-    }
+    /// <inheritdoc cref="ImageName.Repository"/>
+    public string? ImageRepository => ImageName.Repository(Image);
 
     public ServiceNetworkRef? On(string network) => Networks.FirstOrDefault(n => n.Name == network);
 }

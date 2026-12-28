@@ -1,8 +1,10 @@
 @page "/instances/{Id:int}"
+@using VPanel.Infrastructure.Topology
 @implements IDisposable
 @inject InstanceService InstanceSvc
 @inject DeploymentService DeploySvc
 @inject AppTypeRegistry Registry
+@inject TopologyService Topology
 @inject SettingsService Settings
 @inject DeploymentLogBus Bus
 @inject CurrentUser Me
@@ -127,6 +129,11 @@
             }
         </MudTabPanel>
 
+        <MudTabPanel Text="Diagram" Icon="@Icons.Material.Outlined.AccountTree" OnClick="LoadTopologyAsync">
+            <ServiceTopology View="_topology" StorageKey="@($"instance-{Id}")" CurrentInstanceId="Id" Loading="_loadingTopology" OnRefresh="LoadTopologyAsync"
+                             Hint="@(_dirty ? "Drawn from the saved configuration, which has changes that are not deployed yet." : "Drawn from the saved configuration, with the state of the running containers.")" />
+        </MudTabPanel>
+
         <MudTabPanel Text="Configuration" Icon="@Icons.Material.Outlined.Tune">
             <InstanceForm @ref="_form" Model="_edit!" IdPrefix="@($"instance-{Id}")" />
             <div class="vp-form-actions">
@@ -179,8 +186,13 @@
     private Deployment? _logDeployment;
     private IReadOnlyList<ContainerInfo> _containers = [];
     private bool _loadingContainers;
+    private TopologyView? _topology;
+    private bool _loadingTopology;
     private bool _working;
     private int _tab;
+
+    // Positions in MudTabs above.
+    private const int DiagramTab = 1, ContainersTab = 3;
 
     private bool ActiveJob => _history.Any(d => d.Status is DeploymentStatus.Queued or DeploymentStatus.Running);
     private bool Busy => _working || ActiveJob;
@@ -216,7 +228,12 @@
     private void OnBusChanged(int deploymentId)
     {
         if (deploymentId != 0 && _history.All(h => h.Id != deploymentId) && deploymentId < (_history.FirstOrDefault()?.Id ?? 0)) return;
-        InvokeAsync(async () => { await LoadAsync(resetEdit: false); StateHasChanged(); });
+        InvokeAsync(async () =>
+        {
+            await LoadAsync(resetEdit: false);
+            if (_tab == DiagramTab && _instance is not null) await LoadTopologyAsync();
+            StateHasChanged();
+        });
     }
 
     private async Task OnJobCompletedAsync()
@@ -227,7 +244,7 @@
             if (d.Status == DeploymentStatus.Succeeded) Snackbar.Add($"{d.Action} succeeded.", Severity.Success);
             else if (d.Status == DeploymentStatus.Failed) Snackbar.Add($"{d.Action} failed: {d.ErrorMessage}", Severity.Error);
         }
-        if (_tab == 2) await LoadContainersAsync();
+        if (_tab == ContainersTab) await LoadContainersAsync();
     }
 
     private async Task RunAsync(DeploymentAction action, RemoveOptions? options = null)
@@ -273,6 +290,13 @@
         _loadingContainers = true;
         try { _containers = await Registry.Get(_instance!.App!.Type).GetContainersAsync(_instance, Settings.Get(), CancellationToken.None); }
         finally { _loadingContainers = false; }
+    }
+
+    private async Task LoadTopologyAsync()
+    {
+        _loadingTopology = true;
+        try { _topology = await Topology.ForInstanceAsync(_instance!); }
+        finally { _loadingTopology = false; }
     }
 
     private async Task RemoveAsync()

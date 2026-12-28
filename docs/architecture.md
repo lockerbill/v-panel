@@ -133,6 +133,14 @@ Mục tiêu: nhận quản lý stack cài tay từ trước mà không di chuy�
 - **`BuildMode.PullFirst`**: `pull --ignore-pull-failures` rồi `up` không `--build`, cho service có cả `image:` lẫn `build:`.
 - **Installer**: `deploy/docker-install.sh --adopt` sinh `/opt/vpanel/vpanel.env` (`VPANEL_SHARED_NETWORK`) và `/opt/vpanel/docker-compose.adopt.yml` (mount cùng đường dẫn, `AdoptedRoots`, `SeedInfrastructure=false`).
 
+## Sơ đồ service (`VPanel.Infrastructure/Topology`)
+
+- `TopologyBuilder` (hàm thuần) nhận instance, instance shared-infra và settings, trả về graph gồm boundary, node và link. Compose và biến được render bằng `ComposeRenderer` như lúc deploy. Template được render như instance `-01` của nó.
+- Chỉ vẽ link khi cấu hình chứng minh được. `HostReferenceFinder` nhận hostname trong URL, `host:port`, connection string, hoặc biến có tên kiểu host. Cùng tên thì service của chính stack được ưu tiên hơn service dùng chung.
+- Graph chỉ chứa tên biến môi trường. Không đưa giá trị vào `TopologyEdge.Reasons`, vì graph được gửi xuống trình duyệt.
+- `ComposeAnalyzer.Analyze(resolveMerges: true)` trải merge key `<<`. Chỉ sơ đồ dùng cờ này: `ComposeRenderer` sinh override từ bản phân tích mặc định, đổi nó sẽ đổi hash của instance đã deploy.
+- `TopologyLayout` xếp vị trí ban đầu. `ServiceTopology.razor.js` lo vẽ, pan/zoom, kéo thả, đường đi của link và lưu vị trí vào localStorage (`vpanel.topology.*`).
+
 ## Điểm mở rộng
 
 | Muốn thêm | Cách làm |

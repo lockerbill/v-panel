@@ -1,0 +1,171 @@
+@using VPanel.Infrastructure.Topology
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@* Canvas with the services of an app, the shared infrastructure and the links between them. Drawing, panning and dragging happen in
+   ServiceTopology.razor.js; this component supplies the graph and shows the details of the selected service. *@
+
+<div class="vp-editor-toolbar">
+    <MudText Typo="Typo.body2" Color="Color.Secondary">@Hint</MudText>
+    <div class="vp-topo-tools">
+        <MudTooltip Text="Zoom out"><MudIconButton Size="Size.Small" Icon="@Icons.Material.Outlined.ZoomOut" OnClick="@(() => CallAsync("zoom", 0.8))" aria-label="Zoom out" /></MudTooltip>
+        <MudTooltip Text="Zoom in (Ctrl + scroll)"><MudIconButton Size="Size.Small" Icon="@Icons.Material.Outlined.ZoomIn" OnClick="@(() => CallAsync("zoom", 1.25))" aria-label="Zoom in" /></MudTooltip>
+        <MudTooltip Text="Fit to view"><MudIconButton Size="Size.Small" Icon="@Icons.Material.Outlined.FitScreen" OnClick="@(() => CallAsync("fit"))" aria-label="Fit to view" /></MudTooltip>
+        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.AutoFixHigh" OnClick="@(() => CallAsync("reset"))">Reset layout</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Outlined.Refresh" OnClick="OnRefresh" Disabled="Loading">Refresh</MudButton>
+    </div>
+</div>
+
+@if (View is { Graph.Issues.Count: > 0 })
+{
+    <div class="mb-3"><ValidationList Issues="View.Graph.Issues" /></div>
+}
+
+<div class="vp-topo-frame">
+    <div class="vp-topo" @ref="_root" role="group" aria-label="Service diagram"></div>
+    @if (View is null)
+    {
+        <div class="vp-topo-message">Loading the diagram…</div>
+    }
+    else if (View.Graph.Nodes.Count == 0)
+    {
+        <div class="vp-topo-message">No services found in the compose file.</div>
+    }
+    @if (Selected is { } node)
+    {
+        <aside class="vp-topo-details" aria-label="@($"Details of {node.Name}")">
+            <div class="vp-topo-details-title">
+                <b>@node.Name</b>
+                <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.Close" OnClick="@(() => CallAsync("select"))" aria-label="Close details" />
+            </div>
+            <dl>
+                @if (GroupOf(node) is { } group)
+                {
+                    <dt>@(group.Kind == TopologyGroupKind.Infra ? "Shared infrastructure" : "App")</dt>
+                    <dd>
+                        @if (group.InstanceId is { } id && id != CurrentInstanceId) { <MudLink Href="@($"/instances/{id}")">@group.Title</MudLink> }
+                        else { @group.Title }
+                    </dd>
+                }
+                @if (node.Kind == TopologyNodeKind.ExternalProxy)
+                {
+                    <dt>Reverse proxy</dt><dd>Runs in a stack that v-panel does not manage. Import it to see its services.</dd>
+                }
+                @if (State(node) is { } state)
+                {
+                    <dt>State</dt><dd><span class="@($"vp-topo-dot vp-topo-{state.Tone.ToString().ToLowerInvariant()}")"></span> @state.Text</dd>
+                    if (state.Containers.Count > 0) { <dt>Container</dt>@foreach (var c in state.Containers) { <dd class="vp-mono">@c</dd> } }
+                }
+                @if (node.Image is not null) { <dt>Image</dt><dd class="vp-mono">@node.Image</dd> }
+                @if (node.Ports.Count > 0) { <dt>Published ports</dt>@foreach (var p in node.Ports) { <dd class="vp-mono">@p</dd> } }
+                @if (node.NetworkMode is not null) { <dt>Network mode</dt><dd class="vp-mono">@node.NetworkMode</dd> }
+                @if (node.Networks.Count > 0) { <dt>Networks</dt>@foreach (var n in node.Networks) { <dd class="vp-mono">@n</dd> } }
+                @if (node.Volumes.Count > 0) { <dt>Volumes</dt>@foreach (var v in node.Volumes) { <dd class="vp-mono">@v</dd> } }
+                @foreach (var (title, edges, outgoing) in Relations(node))
+                {
+                    <dt>@title</dt>
+                    @foreach (var e in edges)
+                    {
+                        <dd>
+                            <button type="button" class="vp-topo-link" @onclick="@(() => CallAsync("select", outgoing ? e.To : e.From))">@NameOf(outgoing ? e.To : e.From)</button>
+                            <span class="vp-muted vp-small">@string.Join(", ", e.Reasons)@(e.Kind == TopologyEdgeKind.Route && e.Pending ? " (not live)" : "")</span>
+                            @if (e.Warning is not null) { <div class="vp-error-text vp-small">@e.Warning</div> }
+                        </dd>
+                    }
+                }
+            </dl>
+        </aside>
+    }
+</div>
+
+<div class="vp-topo-legend">
+    <span><i class="vp-topo-key vp-topo-key-route"></i>Web route</span>
+    <span><i class="vp-topo-key vp-topo-key-route vp-topo-key-pending"></i>Route not live</span>
+    <span><i class="vp-topo-key vp-topo-key-connects"></i>Connects to</span>
+    <span><i class="vp-topo-key vp-topo-key-depends"></i>Depends on</span>
+    <span><i class="vp-topo-key vp-topo-key-warning"></i>Cannot reach</span>
+    <span><i class="vp-topo-box vp-topo-box-app"></i>App</span>
+    <span><i class="vp-topo-box vp-topo-box-infra"></i>Shared infrastructure (dimmed: not used by this app)</span>
+</div>
+
+@code {
+    /// <summary>What to draw; null while loading.</summary>
+    [Parameter] public TopologyView? View { get; set; }
+
+    /// <summary>Identifies the diagram: node positions are remembered under it in the browser.</summary>
+    [Parameter, EditorRequired] public string StorageKey { get; set; } = "";
+    [Parameter] public int? CurrentInstanceId { get; set; }
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public bool Loading { get; set; }
+    [Parameter] public EventCallback OnRefresh { get; set; }
+
+    private ElementReference _root;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _canvas;
+    private DotNetObjectReference<ServiceTopology>? _self;
+    private TopologyView? _drawn;
+    private string? _selected;
+
+    private TopologyNode? Selected => _selected is null ? null : View?.Graph.Node(_selected);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (firstRender)
+            {
+                _module = await JS.InvokeAsync<IJSObjectReference>("import", "./" + Assets["Components/Shared/ServiceTopology.razor.js"]);
+                _self = DotNetObjectReference.Create(this);
+                _canvas = await _module.InvokeAsync<IJSObjectReference>("create", _root, _self, new
+                {
+                    TopologyLayout.NodeWidth, TopologyLayout.NodeHeight, TopologyLayout.GroupPadding, TopologyLayout.GroupHeader,
+                });
+            }
+            // Also reached by renders that happen while the module is still loading: the one that finishes loading draws.
+            if (_canvas is null || View is null || ReferenceEquals(View, _drawn)) return;
+            _drawn = View;
+            await _canvas.InvokeVoidAsync("render", View, "topology." + StorageKey);
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    [JSInvokable]
+    public void OnSelected(string? id)
+    {
+        _selected = id;
+        StateHasChanged();
+    }
+
+    private async Task CallAsync(string method, params object?[] args)
+    {
+        try { if (_canvas is not null) await _canvas.InvokeVoidAsync(method, args); }
+        catch (JSDisconnectedException) { }
+    }
+
+    private TopologyGroup? GroupOf(TopologyNode node) => View!.Graph.Groups.FirstOrDefault(g => g.Id == node.GroupId);
+    private TopologyState? State(TopologyNode node) => View!.States.GetValueOrDefault(node.Id);
+    private string NameOf(string id) => View!.Graph.Node(id)?.Name ?? id;
+
+    private IEnumerable<(string Title, List<TopologyEdge> Edges, bool Outgoing)> Relations(TopologyNode node)
+    {
+        var to = View!.Graph.Edges.Where(e => e.From == node.Id).ToList();
+        var from = View.Graph.Edges.Where(e => e.To == node.Id).ToList();
+        if (to.Count > 0) yield return ("Uses", to, true);
+        if (from.Count > 0) yield return ("Used by", from, false);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_canvas is not null)
+            {
+                await _canvas.InvokeVoidAsync("dispose");
+                await _canvas.DisposeAsync();
+            }
+            if (_module is not null) await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException) { }
+        _self?.Dispose();
+    }
+}

@@ -12,7 +12,28 @@ public sealed record ComposeVolumeInfo(string Name, VolumeKind Kind, string? Sou
 public sealed record ComposeServiceNetwork(string Key, IReadOnlyList<string> Aliases);
 
 public sealed record ComposeServiceInfo(string Name, string? Image, bool HasBuild, bool HasExplicitNetworks, string? NetworkMode,
-    IReadOnlyList<string> Ports, IReadOnlyList<string> ExposedPorts, IReadOnlyList<ComposeServiceNetwork> Networks);
+    IReadOnlyList<string> Ports, IReadOnlyList<string> ExposedPorts, IReadOnlyList<ComposeServiceNetwork> Networks)
+{
+    // Relations to other services (used by the service diagram).
+    public string? ContainerName { get; init; }
+    public IReadOnlyList<ComposeDependency> DependsOn { get; init; } = [];
+    public IReadOnlyList<ComposeLink> Links { get; init; } = [];
+
+    /// <summary>Variables of <c>environment:</c>, interpolated. May hold secrets: never show the values.</summary>
+    public IReadOnlyList<KeyValuePair<string, string>> Environment { get; init; } = [];
+
+    /// <summary>The service loads the instance's <c>.env</c> through <c>env_file:</c>.</summary>
+    public bool UsesEnvFile { get; init; }
+
+    /// <summary>Entrypoint and command arguments, interpolated. May hold secrets as well.</summary>
+    public IReadOnlyList<string> Command { get; init; } = [];
+}
+
+/// <summary>A <c>depends_on</c> entry; <paramref name="Condition"/> is null in the list form.</summary>
+public sealed record ComposeDependency(string Service, string? Condition);
+
+/// <summary>A legacy <c>links</c> entry (<c>service[:alias]</c>).</summary>
+public sealed record ComposeLink(string Service, string Alias);
 
 public sealed record ComposeAnalysis(
     IReadOnlyList<ComposeServiceInfo> Services,
@@ -56,7 +77,11 @@ public static partial class ComposeAnalyzer
             return v ?? "";
         }).Replace("\u0000", "$");
 
-    public static ComposeAnalysis Analyze(string? compose, IReadOnlyDictionary<string, string>? env = null)
+    /// <param name="resolveMerges">
+    /// Expand YAML merge keys (<c>&lt;&lt;: *anchor</c>) first. Off by default: <see cref="ComposeRenderer"/> generates the override (part of
+    /// the config hash) from this analysis, so changing what it sees would flag deployed instances as changed.
+    /// </param>
+    public static ComposeAnalysis Analyze(string? compose, IReadOnlyDictionary<string, string>? env = null, bool resolveMerges = false)
     {
         env ??= new Dictionary<string, string>();
         var issues = new List<ValidationIssue>();
@@ -79,6 +104,8 @@ public static partial class ComposeAnalyzer
 
         if (yaml.Documents.Count == 0 || yaml.Documents[0].RootNode is not YamlMappingNode root)
             return new([], [], [], [new ValidationIssue("Compose file must be a YAML mapping.")]);
+
+        if (resolveMerges) root = (YamlMappingNode)ResolveMerges(root, new(ReferenceEqualityComparer.Instance));
 
         var topVolumes = Map(root, "volumes");
         var declaredVolumes = new Dictionary<string, (bool External, string? Name)>();
@@ -117,7 +144,16 @@ public static partial class ComposeAnalyzer
                 var hasNetworks = svc.Children.ContainsKey(new YamlScalarNode("networks"));
                 var ports = Seq(svc, "ports").Select(p => p is YamlScalarNode s ? s.Value ?? "" : DescribePort(p)).ToList();
                 var expose = Seq(svc, "expose").OfType<YamlScalarNode>().Select(s => s.Value ?? "").ToList();
-                services.Add(new ComposeServiceInfo(name, image, hasBuild, hasNetworks, networkMode, ports, expose, ServiceNetworks(svc, env)));
+                services.Add(new ComposeServiceInfo(name, image, hasBuild, hasNetworks, networkMode, ports, expose, ServiceNetworks(svc, env))
+                {
+                    ContainerName = Scalar(svc, "container_name") is { Length: > 0 } cn ? Interpolate(cn, env) : null,
+                    DependsOn = Dependencies(svc),
+                    Links = Seq(svc, "links").OfType<YamlScalarNode>().Select(l => (l.Value ?? "").Split(':', 2))
+                        .Where(l => l[0].Length > 0).Select(l => new ComposeLink(l[0], l[^1])).ToList(),
+                    Environment = EnvironmentOf(svc, env),
+                    UsesEnvFile = LoadsDotEnv(svc),
+                    Command = [.. Words(svc, "entrypoint", env), .. Words(svc, "command", env)],
+                });
 
                 foreach (var vol in Seq(svc, "volumes"))
                 {
@@ -199,6 +235,78 @@ public static partial class ComposeAnalyzer
             }
         }
         return list;
+    }
+
+    /// <summary><c>depends_on:</c> in list form or map form (<c>db: { condition: service_healthy }</c>).</summary>
+    private static List<ComposeDependency> Dependencies(YamlMappingNode svc)
+    {
+        if (Map(svc, "depends_on") is { } map)
+            return map.Children.Where(c => c.Key is YamlScalarNode { Value.Length: > 0 })
+                .Select(c => new ComposeDependency(((YamlScalarNode)c.Key).Value!, c.Value is YamlMappingNode m ? Scalar(m, "condition") : null)).ToList();
+        return Seq(svc, "depends_on").OfType<YamlScalarNode>().Where(s => s.Value is { Length: > 0 })
+            .Select(s => new ComposeDependency(s.Value!, null)).ToList();
+    }
+
+    /// <summary><c>environment:</c> in map or list form; a variable without a value takes it from <paramref name="env"/> like docker compose.</summary>
+    private static List<KeyValuePair<string, string>> EnvironmentOf(YamlMappingNode svc, IReadOnlyDictionary<string, string> env)
+    {
+        var list = new List<KeyValuePair<string, string>>();
+        if (Map(svc, "environment") is { } map)
+        {
+            foreach (var (k, v) in map.Children)
+                if (k is YamlScalarNode { Value: { Length: > 0 } key } && v is YamlScalarNode value) Add(key, value.Value);
+        }
+        else
+        {
+            foreach (var item in Seq(svc, "environment").OfType<YamlScalarNode>())
+            {
+                var parts = (item.Value ?? "").Split('=', 2);
+                if (parts[0].Length > 0) Add(parts[0], parts.Length == 2 ? parts[1] : null);
+            }
+        }
+        return list;
+
+        void Add(string key, string? raw) =>
+            list.Add(new(key, string.IsNullOrEmpty(raw) ? env.GetValueOrDefault(key, "") : Interpolate(raw, env)));
+    }
+
+    /// <summary><c>env_file:</c> as a path, a list of paths or a list of <c>{ path: ... }</c>.</summary>
+    private static bool LoadsDotEnv(YamlMappingNode svc)
+    {
+        IEnumerable<string?> paths = Scalar(svc, "env_file") is { } single
+            ? [single]
+            : Seq(svc, "env_file").Select(n => n is YamlMappingNode m ? Scalar(m, "path") : (n as YamlScalarNode)?.Value);
+        return paths.Any(p => p is ".env" or "./.env");
+    }
+
+    private static IEnumerable<string> Words(YamlMappingNode svc, string key, IReadOnlyDictionary<string, string> env) =>
+        (Scalar(svc, key) is { } single ? [single] : Seq(svc, key).OfType<YamlScalarNode>().Select(s => s.Value ?? ""))
+        .Where(w => w.Length > 0).Select(w => Interpolate(w, env));
+
+    /// <summary>Copy of the tree with merge keys expanded; keys written in the mapping win over merged ones, earlier sources over later ones.</summary>
+    /// <param name="done">Converted nodes: anchors used many times are converted once, and a self-referencing anchor ends the recursion.</param>
+    private static YamlNode ResolveMerges(YamlNode node, Dictionary<YamlNode, YamlNode> done)
+    {
+        if (done.TryGetValue(node, out var known)) return known;
+        done[node] = node;
+        switch (node)
+        {
+            case YamlSequenceNode seq:
+                return done[node] = new YamlSequenceNode(seq.Children.Select(c => ResolveMerges(c, done)));
+            case YamlMappingNode map:
+                var result = new YamlMappingNode();
+                foreach (var (k, v) in map.Children)
+                    if (!IsMergeKey(k)) result.Children[k] = ResolveMerges(v, done);
+                foreach (var (_, v) in map.Children.Where(c => IsMergeKey(c.Key)))
+                    foreach (var source in (v is YamlSequenceNode many ? many.Children : [v]).Select(s => ResolveMerges(s, done)).OfType<YamlMappingNode>())
+                        foreach (var (k, merged) in source.Children)
+                            if (!IsMergeKey(k)) result.Children.TryAdd(k, merged);
+                return done[node] = result;
+            default:
+                return node;
+        }
+
+        static bool IsMergeKey(YamlNode key) => key is YamlScalarNode { Value: "<<" };
     }
 
     private static string DescribePort(YamlNode node) =>

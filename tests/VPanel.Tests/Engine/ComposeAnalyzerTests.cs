@@ -73,6 +73,23 @@ public class ComposeAnalyzerTests
         Assert.Single(a.Issues, i => i.IsWarning);
     }
 
+    [Fact]
+    public void Merge_keys_are_only_expanded_on_request()
+    {
+        const string yaml = """
+            x-a: &a { image: nginx, networks: [front] }
+            x-self: &self { again: *self }
+            services:
+              web:
+                <<: *a
+                image: caddy
+            """;
+        var plain = ComposeAnalyzer.Analyze(yaml).Services[0];
+        Assert.False(plain.HasExplicitNetworks); // the override (and config hash) of deployed instances depends on this
+        var merged = ComposeAnalyzer.Analyze(yaml, resolveMerges: true).Services[0];
+        Assert.Equal(("caddy", "front"), (merged.Image, merged.Networks[0].Key));
+    }
+
     [Theory]
     [InlineData("${A}", "1")]
     [InlineData("${MISSING:-def}", "def")]
