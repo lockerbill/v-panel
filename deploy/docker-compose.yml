@@ -15,6 +15,10 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
+      # Version shown in the UI, set by docker-install.sh from the git tag (scripts/version.sh).
+      args:
+        VPANEL_VERSION: ${VPANEL_VERSION:-}
+        VPANEL_COMMIT: ${VPANEL_COMMIT:-}
     container_name: vpanel
     restart: unless-stopped
     ports:

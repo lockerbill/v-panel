@@ -1,4 +1,3 @@
-using System.Reflection;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Diagnostics;
 using ModelContextProtocol.Protocol;
@@ -32,7 +31,7 @@ public static class McpEndpoint
                 {
                     Name = "v-panel",
                     Title = "v-panel",
-                    Version = typeof(McpEndpoint).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "dev",
+                    Version = AppVersion.Current.Informational,
                 };
                 o.ServerInstructions = McpGuide.Instructions;
             })

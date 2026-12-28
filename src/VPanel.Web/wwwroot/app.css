@@ -18,6 +18,12 @@ a { color: var(--mud-palette-primary); }
 /* ---------- shell ---------- */
 .vp-appbar { border-bottom: 1px solid var(--mud-palette-lines-default); }
 .vp-drawer { border-right: 1px solid var(--mud-palette-lines-default); }
+/* pinned to the bottom of the drawer, below the menu */
+.vp-version {
+    margin-top: auto; padding: 12px 16px; font-size: 0.72rem !important; overflow-wrap: anywhere;
+    color: var(--mud-palette-text-secondary); text-decoration: none;
+}
+.vp-version:hover { color: var(--mud-palette-primary); }
 .vp-brand {
     display: inline-flex; align-items: center; gap: 10px;
     margin-left: 6px; font-weight: 650; font-size: 1.05rem; letter-spacing: -0.01em;
@@ -53,6 +59,7 @@ a { color: var(--mud-palette-primary); }
 
 /* ---------- cards ---------- */
 .vp-card { border-radius: var(--vp-radius) !important; overflow: hidden; }
+.vp-card[id] { scroll-margin-top: 64px; } /* anchors must not end up under the app bar */
 .vp-card-flush .mud-table { background: transparent; }
 .vp-card-header {
     display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
@@ -81,6 +88,9 @@ a { color: var(--mud-palette-primary); }
 .vp-cell-title { display: flex; align-items: center; gap: 6px; }
 .vp-muted { color: var(--mud-palette-text-secondary); }
 .vp-small { font-size: 0.8rem; }
+.vp-about { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; align-items: baseline; }
+.vp-about dt { color: var(--mud-palette-text-secondary); }
+.vp-about dd { margin: 0; overflow-wrap: anywhere; }
 .vp-nowrap { white-space: nowrap; }
 .vp-ellipsis { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vp-error-text { color: var(--mud-palette-error); }
