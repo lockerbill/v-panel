@@ -2,10 +2,12 @@
 @page "/apps/{Id:int}"
 @using VPanel.Core.Utilities
 @using VPanel.Infrastructure.Docker
+@using VPanel.Infrastructure.Topology
 @inject AppService AppSvc
 @inject InstanceService InstanceSvc
 @inject DeploymentService DeploySvc
 @inject AppTypeRegistry Registry
+@inject TopologyService Topology
 @inject CurrentUser Me
 @inject ISnackbar Snackbar
 @inject IDialogService Dialogs
@@ -149,6 +151,11 @@
             }
         </MudTabPanel>
 
+        <MudTabPanel Text="Diagram" Icon="@Icons.Material.Outlined.AccountTree" OnClick="LoadTopologyAsync">
+            <ServiceTopology View="_topology" StorageKey="@($"app-{Id?.ToString() ?? "new"}")" Loading="_loadingTopology" OnRefresh="LoadTopologyAsync"
+                             Hint="Drawn from the compose file and .env in this form, including unsaved changes. Open an instance to see its containers." />
+        </MudTabPanel>
+
         @if (!IsNew)
         {
             <MudTabPanel Text="Instances" Icon="@Icons.Material.Outlined.Dns" BadgeData="@(_instances.Count > 0 ? _instances.Count : null)" BadgeColor="Color.Primary">
@@ -174,6 +181,8 @@
     private List<string> _errors = [];
     private IReadOnlyList<ValidationIssue> _issues = [];
     private ComposeAnalysis? _analysis;
+    private TopologyView? _topology;
+    private bool _loadingTopology;
     private bool _busy;
     private int _tab;
     private bool _slugTouched;
@@ -236,6 +245,17 @@
         RefreshAnalysis();
         if (_composeEditor is not null) await _composeEditor.SetMarkersAsync(_issues);
         if (_issues.Count == 0) Snackbar.Add("Compose file looks valid.", Severity.Success);
+    }
+
+    private async Task LoadTopologyAsync()
+    {
+        _loadingTopology = true;
+        try
+        {
+            await SyncEditorsAsync();
+            _topology = await Topology.ForAppAsync(_app!);
+        }
+        finally { _loadingTopology = false; }
     }
 
     private void AddVolume() => _app!.Volumes.Add(new AppVolume { Kind = VolumeKind.External });

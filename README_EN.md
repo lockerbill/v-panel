@@ -334,6 +334,22 @@ A complete example, including creating a separate database per instance, is in [
 
 **Public URL:** Caddy routes the instance's `host[/path]` to `<proxy service>:<proxy port>`. The proxy service and port are set on the app (default) or overridden per instance. Both dedicated domains and sub-paths (`https://example.com/p1`) work.
 
+## Service diagram
+
+The **Diagram** tab on app and instance pages draws every service of the compose file and how they relate. The app's services and the shared infrastructure sit in separate boundaries; shared services the app does not use are dimmed.
+
+| Link | Derived from |
+|---|---|
+| Web route | Public URL: Internet → cloudflared → Caddy → proxy service (no cloudflared in Direct mode). Dashed while the route is not live |
+| Connects to | Hostnames in `environment`, `env_file: .env`, `command` or `links` |
+| Depends on | `depends_on`, `network_mode: service:...` |
+| Cannot reach | The configuration names a shared service, but the two have no docker network in common |
+
+- App pages draw what is in the editors, saved or not. Instance pages draw the saved configuration with container states.
+- Click a service for its details and the reason of each link. Only names of environment variables are shown, never values.
+- Drag a service or a whole boundary to arrange it, Ctrl + scroll to zoom. Positions are remembered in the browser; **Reset layout** goes back to the automatic one.
+- A service that joins the shared network without any detected use gets a *shared network* label and no link.
+
 ## Development
 
 ```bash

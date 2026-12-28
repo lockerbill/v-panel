@@ -334,6 +334,22 @@ Ví dụ đầy đủ, gồm cả bước tự tạo database riêng cho từng 
 
 **Public URL:** Caddy route `host[/path]` của instance tới `<proxy service>:<proxy port>`. Proxy service và port khai báo ở app (mặc định) hoặc ghi đè theo instance. Có thể dùng cả domain riêng lẫn đường dẫn con (`https://example.com/p1`).
 
+## Sơ đồ service
+
+Tab **Diagram** ở trang app và trang instance vẽ mọi service trong compose cùng quan hệ giữa chúng. Service của app và service của shared infra nằm trong hai khung riêng; service dùng chung mà app không dùng thì bị làm mờ.
+
+| Link | Suy ra từ |
+|---|---|
+| Web route | Public URL: Internet → cloudflared → Caddy → proxy service (chế độ Direct thì không qua cloudflared). Nét đứt là route chưa có hiệu lực |
+| Connects to | Hostname trong `environment`, `env_file: .env`, `command` hoặc `links` |
+| Depends on | `depends_on`, `network_mode: service:...` |
+| Cannot reach | Cấu hình trỏ tới một service dùng chung nhưng hai bên không chung network nào |
+
+- Trang app vẽ theo nội dung đang soạn, kể cả chưa lưu. Trang instance vẽ theo cấu hình đã lưu, kèm trạng thái container.
+- Bấm vào service để xem chi tiết và lý do của từng link. Sơ đồ chỉ hiện tên biến môi trường, không hiện giá trị.
+- Kéo service hoặc cả khung để sắp xếp, Ctrl + cuộn để zoom. Vị trí được nhớ trong trình duyệt; **Reset layout** trả về cách xếp tự động.
+- Service chỉ join shared network mà không thấy dùng gì thì có nhãn *shared network*, không có link.
+
 ## Phát triển
 
 ```bash

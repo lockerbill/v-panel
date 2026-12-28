@@ -10,6 +10,7 @@ using VPanel.Infrastructure.Docker;
 using VPanel.Infrastructure.Proxy;
 using VPanel.Infrastructure.Security;
 using VPanel.Infrastructure.Services;
+using VPanel.Infrastructure.Topology;
 
 namespace VPanel.Infrastructure;
 
@@ -54,6 +55,7 @@ public static class DependencyInjection
         services.AddSingleton<InstanceService>();
         services.AddSingleton<DeploymentService>();
         services.AddSingleton<ProxyRouteService>();
+        services.AddSingleton<TopologyService>();
         services.AddSingleton<Import.StackScanner>();
         services.AddSingleton<Import.StackImportService>();
 
