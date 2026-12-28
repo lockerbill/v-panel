@@ -2,5 +2,7 @@
   <PropertyGroup>
     <!-- Every compiler/analyzer warning fails the build, locally, in CI and in the Docker image build. -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Release builds pass the version from the git tag (scripts/version.sh); other builds are marked as dev. -->
+    <Version Condition="'$(Version)' == ''">0.0.0-dev</Version>
   </PropertyGroup>
 </Project>

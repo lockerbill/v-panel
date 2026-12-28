@@ -69,10 +69,12 @@ Then:
 **Upgrade:**
 
 ```bash
-git pull && sudo docker compose -f deploy/docker-compose.yml up -d --build
+git pull && sudo ./deploy/docker-install.sh
 ```
 
-When using the GHCR image, run `pull` and then `up -d` instead. Running apps are not affected while v-panel restarts.
+When using the GHCR image, add `--pull`. The script reuses the `--adopt` choices of the previous install. Running apps are not affected while v-panel restarts.
+
+**Which version is running:** the version and commit are shown at the bottom of the left menu; click them for the details in **Settings → About**. The version comes from the git tag at build time: `0.0.3` is exactly tag `v0.0.3`, `0.0.3-dev.2` is 2 commits after it, and `0.0.0-dev` is a build without tag information (e.g. running `docker compose up --build` directly instead of the script).
 
 **Backup:** all data lives in `/opt/vpanel`:
 

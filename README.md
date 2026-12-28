@@ -69,10 +69,12 @@ Sau đó:
 **Nâng cấp:**
 
 ```bash
-git pull && sudo docker compose -f deploy/docker-compose.yml up -d --build
+git pull && sudo ./deploy/docker-install.sh
 ```
 
-Khi dùng image GHCR thì thay bằng `pull` rồi `up -d`. Các app đang chạy không bị ảnh hưởng khi v-panel khởi động lại.
+Khi dùng image GHCR thì thêm cờ `--pull`. Script dùng lại lựa chọn `--adopt` của lần cài trước. Các app đang chạy không bị ảnh hưởng khi v-panel khởi động lại.
+
+**Xem đang chạy bản nào:** version và commit hiện ở đáy menu bên trái, bấm vào để xem đầy đủ ở **Settings → About**. Version lấy từ git tag lúc build: `0.0.3` là đúng bản tag `v0.0.3`, `0.0.3-dev.2` là 2 commit sau tag đó, `0.0.0-dev` là build không có thông tin tag (ví dụ gọi thẳng `docker compose up --build` thay vì dùng script).
 
 **Backup:** toàn bộ dữ liệu nằm trong `/opt/vpanel`:
 

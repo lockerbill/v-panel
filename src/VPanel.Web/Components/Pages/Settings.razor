@@ -116,6 +116,25 @@
             <MudTextField @bind-Value="_confirmPw" Label="Confirm new password" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3" />
             <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="ChangePasswordAsync">Update password</MudButton>
         </MudPaper>
+
+        <MudPaper Outlined="true" Class="vp-card pa-5 mt-4" id="about">
+            <MudText Typo="Typo.h6" Class="mb-3">About</MudText>
+            <dl class="vp-about">
+                <dt>Version</dt>
+                <dd class="vp-mono">@AppVersion.Current.Version</dd>
+                <dt>Commit</dt>
+                <dd class="vp-mono">
+                    @if (AppVersion.Current.CommitUrl is { } commitUrl)
+                    {
+                        <a href="@commitUrl" target="_blank" rel="noopener noreferrer">@AppVersion.Current.Commit</a>
+                    }
+                    else
+                    {
+                        <text>unknown</text>
+                    }
+                </dd>
+            </dl>
+        </MudPaper>
     </MudItem>
 
     <MudItem xs="12">

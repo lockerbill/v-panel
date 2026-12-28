@@ -15,7 +15,12 @@ COPY src/VPanel.Infrastructure/VPanel.Infrastructure.csproj src/VPanel.Infrastru
 COPY src/VPanel.Web/VPanel.Web.csproj src/VPanel.Web/
 RUN dotnet restore src/VPanel.Web/VPanel.Web.csproj -a $TARGETARCH
 COPY src/ src/
-RUN dotnet publish src/VPanel.Web/VPanel.Web.csproj -c Release -a $TARGETARCH --self-contained false -o /app -p:DebugType=none
+# Shown in the UI. .git is not part of the build context, so both come from scripts/version.sh as build args
+# (declared here to keep the restore layer cached).
+ARG VPANEL_VERSION=
+ARG VPANEL_COMMIT=
+RUN dotnet publish src/VPanel.Web/VPanel.Web.csproj -c Release -a $TARGETARCH --self-contained false -o /app -p:DebugType=none \
+    -p:Version="${VPANEL_VERSION:-0.0.0-dev}" -p:SourceRevisionId="$VPANEL_COMMIT"
 
 # ---- runtime ----
 FROM mcr.microsoft.com/dotnet/aspnet:10.0

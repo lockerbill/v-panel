@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Reflection;
 using System.Text.RegularExpressions;
 using ModelContextProtocol.Server;
 using VPanel.Core.Abstractions;
@@ -43,7 +42,7 @@ public sealed partial class PanelTools(SettingsService settings, InstanceService
         };
         if (!s.CaddyEnabled) notes.Add("Caddy integration is disabled in Settings: Public URLs are not routed automatically.");
         return new PanelInfo(
-            typeof(PanelTools).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "dev",
+            AppVersion.Current.Informational,
             s.AppsRoot, s.SharedNetwork, s.Ingress.ToString(), s.CaddyEnabled, s.PanelPublicUrl,
             ManagedVariables,
             [

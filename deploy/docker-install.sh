@@ -132,7 +132,10 @@ if [[ $PULL -eq 1 ]]; then
   docker compose "${ARGS[@]}" pull
   docker compose "${ARGS[@]}" up -d
 else
-  echo "==> Building image and starting v-panel"
+  VERSION_INFO=$(./scripts/version.sh)
+  # shellcheck disable=SC2163,SC2086  # KEY=value lines without spaces
+  export $VERSION_INFO
+  echo "==> Building image ($VPANEL_VERSION) and starting v-panel"
   docker compose "${ARGS[@]}" up -d --build
 fi
 
